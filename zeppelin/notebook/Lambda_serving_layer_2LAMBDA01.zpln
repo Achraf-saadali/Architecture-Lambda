@@ -1,0 +1,458 @@
+{
+ "name": "Lambda - serving layer",
+ "id": "2LAMBDA01",
+ "paragraphs": [
+  {
+   "title": "Présentation",
+   "text": "%md\n## Architecture Lambda : serving layer\n\nCe notebook interroge **Hive** (via le pilote JDBC) : les tables sont des vues SQL sur les fichiers écrits par Spark.\n\n- `lambda_raw` : master dataset Avro\n- `lambda_batch` : vues batch Parquet exactes\n- `lambda_speed` : vues temps réel (dernière version de chaque fenêtre)\n- `lambda_serving` : fusion batch + speed et comparaison\n\nLes paragraphes `taxi` ont leur équivalent `retail` plus bas.",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/markdown",
+    "title": true,
+    "enabled": true
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_1",
+   "id": "paragraph_lambda_01",
+   "status": "READY"
+  },
+  {
+   "title": "Master dataset (Avro) : volumétrie et période couverte",
+   "text": "%jdbc(hive)\nSELECT 'taxi' AS dataset, COUNT(*) AS evenements, MIN(event_time) AS premier, MAX(event_time) AS dernier FROM lambda_raw.taxi_events\nUNION ALL\nSELECT 'retail', COUNT(*), MIN(event_time), MAX(event_time) FROM lambda_raw.retail_events",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_2",
+   "id": "paragraph_lambda_02",
+   "status": "READY"
+  },
+  {
+   "title": "Batch : courses par minute (exact)",
+   "text": "%jdbc(hive)\nSELECT window_start, SUM(events) AS courses, SUM(revenue) AS montant\nFROM lambda_batch.taxi_minute\nGROUP BY window_start ORDER BY window_start",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "lineChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "window_start",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [],
+       "values": [
+        {
+         "name": "courses",
+         "index": 1.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_3",
+   "id": "paragraph_lambda_03",
+   "status": "READY"
+  },
+  {
+   "title": "Batch : cumul horaire (vue analytique Parquet)",
+   "text": "%jdbc(hive)\nSELECT hour_start, SUM(events) AS courses, SUM(revenue) AS montant\nFROM lambda_batch.taxi_hourly\nGROUP BY hour_start ORDER BY hour_start",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "multiBarChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "hour_start",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [],
+       "values": [
+        {
+         "name": "montant",
+         "index": 1.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_4",
+   "id": "paragraph_lambda_04",
+   "status": "READY"
+  },
+  {
+   "title": "Speed : 60 dernières fenêtres (provisoire)",
+   "text": "%jdbc(hive)\nSELECT window_start, SUM(events) AS courses, SUM(revenue) AS montant\nFROM lambda_speed.taxi_minute\nGROUP BY window_start ORDER BY window_start DESC LIMIT 60",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "lineChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "window_start",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [],
+       "values": [
+        {
+         "name": "courses",
+         "index": 1.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_5",
+   "id": "paragraph_lambda_05",
+   "status": "READY"
+  },
+  {
+   "title": "Serving : vue fusionnée (batch avant le cutoff, speed après)",
+   "text": "%jdbc(hive)\nSELECT window_start, `source`, SUM(events) AS courses\nFROM lambda_serving.taxi_merged\nGROUP BY window_start, `source` ORDER BY window_start",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "stackedAreaChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "window_start",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [
+        {
+         "name": "source",
+         "index": 1.0,
+         "aggr": "sum"
+        }
+       ],
+       "values": [
+        {
+         "name": "courses",
+         "index": 2.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_6",
+   "id": "paragraph_lambda_06",
+   "status": "READY"
+  },
+  {
+   "title": "Comparaison batch / speed, fenêtre par fenêtre",
+   "text": "%jdbc(hive)\nSELECT window_start, SUM(events_batch) AS batch, SUM(events_speed) AS speed, SUM(events_diff) AS ecart\nFROM lambda_serving.taxi_comparison\nGROUP BY window_start ORDER BY window_start",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "lineChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "window_start",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [],
+       "values": [
+        {
+         "name": "batch",
+         "index": 1.0,
+         "aggr": "sum"
+        },
+        {
+         "name": "speed",
+         "index": 2.0,
+         "aggr": "sum"
+        },
+        {
+         "name": "ecart",
+         "index": 3.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_7",
+   "id": "paragraph_lambda_07",
+   "status": "READY"
+  },
+  {
+   "title": "Part des événements manqués par la speed layer",
+   "text": "%jdbc(hive)\nSELECT SUM(events_batch) AS evenements_batch, SUM(events_speed) AS evenements_speed,\n  ROUND(100 * SUM(events_diff) / SUM(events_batch), 2) AS ecart_pct\nFROM lambda_serving.taxi_comparison",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_8",
+   "id": "paragraph_lambda_08",
+   "status": "READY"
+  },
+  {
+   "title": "Historique de cohérence (une ligne par recalcul Airflow)",
+   "text": "%jdbc(hive)\nSELECT run_at, dataset, windows_with_diff, missing_pct\nFROM lambda_serving.consistency_history ORDER BY run_at",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "lineChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "run_at",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [
+        {
+         "name": "dataset",
+         "index": 1.0,
+         "aggr": "sum"
+        }
+       ],
+       "values": [
+        {
+         "name": "missing_pct",
+         "index": 2.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_9",
+   "id": "paragraph_lambda_09",
+   "status": "READY"
+  },
+  {
+   "title": "Retail : chiffre d'affaires par pays (batch)",
+   "text": "%jdbc(hive)\nSELECT country, SUM(revenue) AS chiffre_affaires\nFROM lambda_batch.retail_hourly GROUP BY country ORDER BY chiffre_affaires DESC",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "pieChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "country",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [],
+       "values": [
+        {
+         "name": "chiffre_affaires",
+         "index": 1.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_10",
+   "id": "paragraph_lambda_10",
+   "status": "READY"
+  },
+  {
+   "title": "Retail : comparaison batch / speed par minute",
+   "text": "%jdbc(hive)\nSELECT window_start, SUM(events_batch) AS batch, SUM(events_speed) AS speed\nFROM lambda_serving.retail_comparison\nGROUP BY window_start ORDER BY window_start",
+   "user": "anonymous",
+   "config": {
+    "colWidth": 12.0,
+    "editorMode": "ace/mode/sql",
+    "title": true,
+    "enabled": true,
+    "results": {
+     "0": {
+      "graph": {
+       "mode": "lineChart",
+       "height": 300.0,
+       "optionOpen": false,
+       "setting": {},
+       "commonSetting": {},
+       "keys": [
+        {
+         "name": "window_start",
+         "index": 0.0,
+         "aggr": "sum"
+        }
+       ],
+       "groups": [],
+       "values": [
+        {
+         "name": "batch",
+         "index": 1.0,
+         "aggr": "sum"
+        },
+        {
+         "name": "speed",
+         "index": 2.0,
+         "aggr": "sum"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "settings": {
+    "params": {},
+    "forms": {}
+   },
+   "apps": [],
+   "jobName": "paragraph_11",
+   "id": "paragraph_lambda_11",
+   "status": "READY"
+  }
+ ],
+ "noteParams": {},
+ "noteForms": {},
+ "angularObjects": {},
+ "config": {
+  "isZeppelinNotebookCronEnable": false,
+  "looknfeel": "default"
+ },
+ "info": {}
+}

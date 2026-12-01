@@ -1,0 +1,18 @@
+{
+  "type": "record",
+  "name": "RetailEvent",
+  "namespace": "lambdaarch.retail",
+  "doc": "Ligne de facture UCI Online Retail rejouée comme événement. event_time = instant d'émission dans Kafka ; source_time = InvoiceDate d'origine.",
+  "fields": [
+    {"name": "event_id", "type": "string"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "source_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "invoice_no", "type": "string"},
+    {"name": "stock_code", "type": "string"},
+    {"name": "description", "type": ["null", "string"], "default": null},
+    {"name": "quantity", "type": "int"},
+    {"name": "unit_price", "type": "double"},
+    {"name": "customer_id", "type": ["null", "string"], "default": null},
+    {"name": "country", "type": "string"}
+  ]
+}

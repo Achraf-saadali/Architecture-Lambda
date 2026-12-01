@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.pytest_cache/
+.ivy2/
+# Données générées localement (jamais versionnées)
+data/
+spark-warehouse/
+metastore_db/
+derby.log
+.DS_Store

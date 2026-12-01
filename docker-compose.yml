@@ -1,0 +1,191 @@
+# Stack complète de l'architecture Lambda.
+#
+#   make up        -> tout (Kafka, Spark, Hive, Airflow, Zeppelin, Streamlit)
+#   make up-lite   -> sans Hive ni Zeppelin (profil "warehouse"), pour une machine modeste
+#
+# Un seul volume (lambda-data, monté sur /data) est partagé : c'est le "data lake".
+# Spark y écrit, Hive le décrit en tables externes, Streamlit le lit.
+
+name: lambda-architecture
+
+x-pipeline: &pipeline
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.pipeline
+  image: lambda-pipeline:latest
+  environment:
+    KAFKA_BOOTSTRAP: kafka:9092
+    DATA_DIR: /data
+    SPARK_MASTER: local[2]
+  volumes:
+    - lambda-data:/data
+    - ./src:/app/src
+    - ivy-cache:/root/.ivy2
+
+services:
+  # --- Préparation ----------------------------------------------------------
+  data-init:
+    <<: *pipeline
+    command: python -m lambda_arch.common.init_dirs
+    restart: "no"
+
+  # --- Ingestion : Apache Kafka (mode KRaft, sans ZooKeeper) ------------------
+  kafka:
+    image: apache/kafka:3.8.0
+    hostname: kafka
+    ports:
+      - "29092:29092"   # accès depuis la machine hôte : localhost:29092
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic taxi_trips --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic retail_events --partitions 3 --replication-factor 1
+
+  producer:
+    <<: *pipeline
+    profiles: ["producer"]     # lancé à la demande : make producer
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    # Données réelles si elles ont été téléchargées (make download-data), synthétiques sinon.
+    command: python -m lambda_arch.ingestion.producer --dataset all --rate 50 --synthetic --loop
+
+  # --- Speed layer + archivage du master dataset (Spark Structured Streaming) --
+  speed-layer:
+    <<: *pipeline
+    command: python -m lambda_arch.speed_layer.streaming_job
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # --- Batch layer : Hive (catalogue) -----------------------------------------
+  hive-metastore:
+    profiles: ["warehouse"]
+    image: apache/hive:4.0.0
+    environment:
+      SERVICE_NAME: metastore
+    ports:
+      - "9083:9083"
+    volumes:
+      - lambda-data:/data
+      - ./src/lambda_arch/schemas:/opt/schemas:ro
+
+  hiveserver2:
+    profiles: ["warehouse"]
+    image: apache/hive:4.0.0
+    depends_on:
+      - hive-metastore
+    environment:
+      SERVICE_NAME: hiveserver2
+      SERVICE_OPTS: "-Dhive.metastore.uris=thrift://hive-metastore:9083"
+      IS_RESUME: "true"
+    ports:
+      - "10000:10000"   # JDBC / beeline
+      - "10002:10002"   # interface web
+    volumes:
+      - lambda-data:/data
+      - ./src/lambda_arch/schemas:/opt/schemas:ro
+
+  hive-init:
+    profiles: ["warehouse"]
+    image: apache/hive:4.0.0
+    depends_on:
+      - hiveserver2
+      - data-init
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        until beeline -u jdbc:hive2://hiveserver2:10000 -e 'SHOW DATABASES;' > /dev/null 2>&1; do
+          echo "Attente de HiveServer2..."; sleep 5
+        done
+        beeline -u jdbc:hive2://hiveserver2:10000 -f /ddl/hive_ddl.sql
+    volumes:
+      - ./hive:/ddl:ro
+
+  # --- Batch layer : automatisation (Apache Airflow) ---------------------------
+  airflow:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.airflow
+    image: lambda-airflow:latest
+    command: standalone
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      DATA_DIR: /data
+      SPARK_MASTER: local[2]
+    ports:
+      - "8080:8080"
+    volumes:
+      - lambda-data:/data
+      - ./airflow/dags:/opt/airflow/dags
+      - ./src:/opt/lambda/src
+      - airflow-ivy:/home/airflow/.ivy2
+      - airflow-home:/opt/airflow
+
+  # --- Serving layer ------------------------------------------------------------
+  zeppelin:
+    profiles: ["warehouse"]
+    image: apache/zeppelin:0.11.1
+    user: "0"
+    ports:
+      - "8082:8080"
+    environment:
+      ZEPPELIN_ADDR: 0.0.0.0
+    volumes:
+      - ./zeppelin/notebook:/opt/zeppelin/notebook
+
+  streamlit:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ui
+    image: lambda-ui:latest
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    environment:
+      DATA_DIR: /data
+    ports:
+      - "8501:8501"
+    volumes:
+      - lambda-data:/data:ro
+      - ./src:/app/src
+
+volumes:
+  lambda-data:
+  ivy-cache:
+  airflow-ivy:
+  airflow-home:

@@ -1,0 +1,17 @@
+# Thème du tableau de bord : sobre, fond blanc, un accent par couche (bleu = speed, vert = batch).
+[theme]
+base = "light"
+primaryColor = "#2F5BEA"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F6F8"
+textColor = "#161A22"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
