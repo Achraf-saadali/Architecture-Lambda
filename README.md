@@ -45,7 +45,7 @@ flowchart LR
 | Automatisation avec Airflow | DAG toutes les 10 minutes : attente, Spark, validation, cohérence | `airflow/dags/lambda_batch_dag.py` |
 | Serving : résultats et tableaux de bord Zeppelin | Notebook SQL sur les tables et vues Hive | `zeppelin/notebook/` |
 | Comparer batch et streaming | Vue Hive `*_comparison`, métriques, historique, onglet dédié | `serving_layer/merge.py`, `serving_layer/consistency.py` |
-| Datasets NYC TLC et UCI Online Retail | Lecture des fichiers réels, mode synthétique de secours | `ingestion/sources.py`, `ingestion/download.py` |
+| Datasets NYC TLC et UCI Online Retail | Lecture obligatoire des fichiers réels téléchargés | `ingestion/sources.py`, `ingestion/download.py` |
 
 ## 3. Choix de conception à connaître
 
@@ -53,7 +53,9 @@ flowchart LR
 
 **Structured Streaming plutôt que DStream.** L'énoncé parle de « Spark Streaming ». L'ancienne API DStream est dépréciée ; on utilise son successeur, Structured Streaming, qui offre l'API DataFrame commune au batch.
 
-**Temps événement et événements tardifs.** Le producteur rejoue des fichiers historiques ; `event_time` est l'instant d'émission dans Kafka et `source_time` la date d'origine. Par défaut, 3 % des événements reçoivent un retard simulé de 90 à 180 s. Le *watermark* de la speed layer (1 minute) les ignore ; le master dataset, lui, les conserve. C'est la démonstration concrète de la différence entre les couches, visible dans l'onglet « Serving layer ».
+**Temps événement et événements tardifs.** Le producteur lit les fichiers réels historiques ; `event_time` est l'instant d'émission dans Kafka et `source_time` la date d'origine. Par défaut, 3 % des événements reçoivent un retard simulé de 90 à 180 s. Le *watermark* de la speed layer (1 minute) les ignore ; le master dataset, lui, les conserve. C'est la démonstration concrète de la différence entre les couches, visible dans l'onglet « Serving layer ».
+
+**Reprise persistante.** La position du producteur est enregistrée dans `/data/checkpoints/producer/<dataset>.json`. Le volume Kafka est également persistant. Un arrêt ou un redémarrage reprend donc au prochain rang du fichier source ; il ne recommence pas au rang zéro. Le curseur est réinitialisé seulement si le fichier source est remplacé.
 
 **Journal de mises à jour plutôt que table mutable.** À chaque micro-lot, la speed layer ajoute (append) les fenêtres modifiées dans un journal Parquet. Le serving layer garde pour chaque clé la version la plus récente (`ROW_NUMBER` en Hive, `drop_duplicates` en pandas). Pas de verrou, pas de lecture incohérente, historique conservé.
 
@@ -102,8 +104,9 @@ Architecture-Lambda/
 git clone https://github.com/Achraf-saadali/Architecture-Lambda.git
 cd Architecture-Lambda
 
-make up          # Kafka, Spark, Hive, Airflow, Zeppelin, Streamlit
-make producer    # démarre le flux d'événements (données synthétiques par défaut)
+make download-data  # une fois : télécharge les sources réelles dans le volume
+make up             # Kafka, Spark, Hive, Airflow, Zeppelin, Streamlit
+make producer       # démarre ou reprend le flux réel
 ```
 
 Attendre 2 à 3 minutes (premier téléchargement des connecteurs Spark, puis première exécution du DAG). Ensuite :
@@ -125,7 +128,7 @@ make download-data   # NYC TLC (janvier 2024) et UCI Online Retail, dans le volu
 make producer-stop && make producer
 ```
 
-Le producteur utilise les fichiers réels s'ils existent, sinon des données synthétiques de même schéma. Options utiles :
+Le producteur refuse de démarrer si un fichier réel manque. Options utiles :
 `--rate` (événements/s), `--late-ratio` (part d'événements tardifs), `--loop`, `--limit`.
 
 ### Arrêt

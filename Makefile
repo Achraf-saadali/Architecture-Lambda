@@ -25,7 +25,7 @@ clean:  ## Arrête la stack ET supprime les données
 logs:  ## Journaux de la speed layer
 	docker compose logs -f speed-layer
 
-producer:  ## Lance le flux d'événements (données synthétiques ou réelles si téléchargées)
+producer:  ## Lance le flux réel en reprenant le curseur précédent
 	docker compose --profile producer up -d producer
 
 producer-stop:  ## Arrête le flux d'événements

@@ -35,6 +35,8 @@ services:
     hostname: kafka
     ports:
       - "29092:29092"   # accès depuis la machine hôte : localhost:29092
+    volumes:
+      - kafka-data:/var/lib/kafka/data
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -74,8 +76,8 @@ services:
         condition: service_completed_successfully
       kafka-init:
         condition: service_completed_successfully
-    # Données réelles si elles ont été téléchargées (make download-data), synthétiques sinon.
-    command: python -m lambda_arch.ingestion.producer --dataset all --rate 50 --synthetic --loop
+    # Les fichiers réels doivent être téléchargés avant le démarrage.
+    command: python -m lambda_arch.ingestion.producer --dataset all --rate 50 --loop
 
   # --- Speed layer + archivage du master dataset (Spark Structured Streaming) --
   speed-layer:
@@ -186,6 +188,7 @@ services:
 
 volumes:
   lambda-data:
+  kafka-data:
   ivy-cache:
   airflow-ivy:
   airflow-home:
