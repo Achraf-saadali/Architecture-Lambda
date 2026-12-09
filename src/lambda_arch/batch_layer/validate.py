@@ -5,11 +5,8 @@ from __future__ import annotations
 import logging
 import sys
 
-import pandas as pd
-
 from lambda_arch.config import Settings
 from lambda_arch.datasets import DATASETS, Dataset
-from lambda_arch.serving_layer import reader
 
 log = logging.getLogger("validate")
 
@@ -22,6 +19,10 @@ def raw_available(dataset: str) -> bool:
 
 def validate_batch_views(dataset: str) -> None:
     """Échoue (exception) si les vues batch ne respectent pas leur contrat."""
+    import pandas as pd
+
+    from lambda_arch.serving_layer import reader
+
     settings = Settings.from_env()
     ds: Dataset = DATASETS[dataset]
     minute = reader.read_parquet_dir(settings.batch_minute_dir(dataset))

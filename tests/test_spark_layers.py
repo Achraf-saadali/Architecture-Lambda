@@ -22,12 +22,12 @@ BASE = datetime(2024, 3, 1, 12, 0, 20, tzinfo=timezone.utc)
 def make_events(spark, n=300):
     rows = []
     for i in range(n):
-        rows.append((f"e{i}", BASE + timedelta(seconds=i), 1 + i % 3, 2.0, 10.0, 1.0))
+        rows.append((f"e{i}", BASE + timedelta(seconds=i), 1 + i % 3, 2.0, 10.0, 1.0, 1))
     # doublon Kafka (livraison "au moins une fois") : doit être éliminé par le batch
     rows.append(rows[0])
     return spark.createDataFrame(
         rows, "event_id string, event_time timestamp, pu_location_id int, "
-              "trip_distance double, total_amount double, tip_amount double")
+              "trip_distance double, total_amount double, tip_amount double, passenger_count int")
 
 
 def test_windowed_aggregate_matches_pandas(spark):

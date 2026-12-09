@@ -25,17 +25,28 @@ def read_parquet_dir(path: Path) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+def _with_measures(df: pd.DataFrame, ds: Dataset) -> pd.DataFrame:
+    """Keep old views readable while the next Spark publication migrates them."""
+    if df.empty:
+        return df
+    out = df.copy()
+    for measure in ds.measure_names:
+        if measure not in out:
+            out[measure] = 0
+    return out
+
+
 def read_batch_minute(settings: Settings, ds: Dataset) -> pd.DataFrame:
-    return read_parquet_dir(settings.batch_minute_dir(ds.name))
+    return _with_measures(read_parquet_dir(settings.batch_minute_dir(ds.name)), ds)
 
 
 def read_batch_hourly(settings: Settings, ds: Dataset) -> pd.DataFrame:
-    return read_parquet_dir(settings.batch_hourly_dir(ds.name))
+    return _with_measures(read_parquet_dir(settings.batch_hourly_dir(ds.name)), ds)
 
 
 def read_speed_log(settings: Settings, ds: Dataset) -> pd.DataFrame:
     """Journal brut des mises à jour (plusieurs versions par fenêtre)."""
-    return read_parquet_dir(settings.speed_minute_dir(ds.name))
+    return _with_measures(read_parquet_dir(settings.speed_minute_dir(ds.name)), ds)
 
 
 def read_watermark(settings: Settings, dataset: str) -> dict | None:

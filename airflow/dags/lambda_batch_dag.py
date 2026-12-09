@@ -20,8 +20,21 @@ from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import PythonOperator
 from airflow.sensors.python import PythonSensor
 
-from lambda_arch.batch_layer.validate import raw_available, validate_batch_views
 from lambda_arch.datasets import DATASETS
+
+
+def _raw_available(dataset: str) -> bool:
+    """Import the Parquet validation module only inside the sensor call."""
+    from lambda_arch.batch_layer.validate import raw_available
+
+    return raw_available(dataset)
+
+
+def _validate_batch_views(dataset: str) -> None:
+    """Import validation dependencies only when the validation task runs."""
+    from lambda_arch.batch_layer.validate import validate_batch_views
+
+    validate_batch_views(dataset)
 
 default_args = {
     "owner": "lambda",
@@ -46,7 +59,7 @@ with DAG(
         # 1) Le master dataset contient-il des fichiers Avro ? Sinon on attend.
         wait_raw = PythonSensor(
             task_id=f"wait_master_dataset_{name}",
-            python_callable=raw_available,
+            python_callable=_raw_available,
             op_kwargs={"dataset": name},
             poke_interval=30,
             timeout=600,
@@ -61,7 +74,7 @@ with DAG(
         # 3) Contrôles : vue non vide, clés uniques, aucune fenêtre au-delà du cutoff.
         validate = PythonOperator(
             task_id=f"validate_views_{name}",
-            python_callable=validate_batch_views,
+            python_callable=_validate_batch_views,
             op_kwargs={"dataset": name},
         )
         # 4) Compare batch et speed, et historise l'écart pour le tableau de bord.

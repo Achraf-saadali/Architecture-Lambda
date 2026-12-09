@@ -43,7 +43,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS lambda_batch.taxi_minute (
   events BIGINT,
   revenue DOUBLE,
   distance DOUBLE,
-  tips DOUBLE)
+  tips DOUBLE, passengers BIGINT)
 STORED AS PARQUET
 LOCATION '/data/views/batch/taxi_minute';
 
@@ -52,7 +52,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS lambda_batch.taxi_hourly (
   events BIGINT,
   revenue DOUBLE,
   distance DOUBLE,
-  tips DOUBLE)
+  tips DOUBLE, passengers BIGINT)
 STORED AS PARQUET
 LOCATION '/data/views/batch/taxi_hourly';
 
@@ -66,13 +66,13 @@ CREATE EXTERNAL TABLE IF NOT EXISTS lambda_speed.taxi_minute_log (
   events BIGINT,
   revenue DOUBLE,
   distance DOUBLE,
-  tips DOUBLE,
+  tips DOUBLE, passengers BIGINT,
   updated_at TIMESTAMP, micro_batch_id BIGINT)
 STORED AS PARQUET
 LOCATION '/data/views/speed/taxi_minute';
 
 CREATE VIEW IF NOT EXISTS lambda_speed.taxi_minute AS
-SELECT window_start, window_end, pu_location_id, events, revenue, distance, tips
+SELECT window_start, window_end, pu_location_id, events, revenue, distance, tips, passengers
 FROM (
   SELECT l.*, ROW_NUMBER() OVER (PARTITION BY window_start, pu_location_id ORDER BY updated_at DESC) AS rn
   FROM lambda_speed.taxi_minute_log l
@@ -82,10 +82,10 @@ WHERE rn = 1;
 -- 4) Serving layer, vue fusionnée : batch avant le cutoff, speed à partir du cutoff.
 --    COALESCE : tant que le batch n'a pas tourné, tout vient de la speed layer.
 CREATE VIEW IF NOT EXISTS lambda_serving.taxi_merged AS
-SELECT 'batch' AS `source`, b.window_start, b.pu_location_id, b.events, b.revenue, b.distance, b.tips
+SELECT 'batch' AS `source`, b.window_start, b.pu_location_id, b.events, b.revenue, b.distance, b.tips, b.passengers
 FROM lambda_batch.taxi_minute b
 UNION ALL
-SELECT 'speed' AS `source`, s.window_start, s.pu_location_id, s.events, s.revenue, s.distance, s.tips
+SELECT 'speed' AS `source`, s.window_start, s.pu_location_id, s.events, s.revenue, s.distance, s.tips, s.passengers
 FROM lambda_speed.taxi_minute s
 CROSS JOIN (
   SELECT COALESCE(MAX(cutoff), CAST('1970-01-01 00:00:00' AS TIMESTAMP)) AS cutoff
@@ -100,7 +100,8 @@ SELECT b.window_start, b.pu_location_id,
   b.events AS events_batch, COALESCE(s.events, 0) AS events_speed, b.events - COALESCE(s.events, 0) AS events_diff,
   b.revenue AS revenue_batch, COALESCE(s.revenue, 0) AS revenue_speed, b.revenue - COALESCE(s.revenue, 0) AS revenue_diff,
   b.distance AS distance_batch, COALESCE(s.distance, 0) AS distance_speed, b.distance - COALESCE(s.distance, 0) AS distance_diff,
-  b.tips AS tips_batch, COALESCE(s.tips, 0) AS tips_speed, b.tips - COALESCE(s.tips, 0) AS tips_diff
+  b.tips AS tips_batch, COALESCE(s.tips, 0) AS tips_speed, b.tips - COALESCE(s.tips, 0) AS tips_diff,
+  b.passengers AS passengers_batch, COALESCE(s.passengers, 0) AS passengers_speed, b.passengers - COALESCE(s.passengers, 0) AS passengers_diff
 FROM lambda_batch.taxi_minute b
 LEFT JOIN lambda_speed.taxi_minute s ON b.window_start = s.window_start AND b.pu_location_id = s.pu_location_id;
 
@@ -121,7 +122,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS lambda_batch.retail_minute (
   window_start TIMESTAMP, window_end TIMESTAMP, country STRING,
   events BIGINT,
   units BIGINT,
-  revenue DOUBLE)
+  revenue DOUBLE, cancelled_events BIGINT)
 STORED AS PARQUET
 LOCATION '/data/views/batch/retail_minute';
 
@@ -129,7 +130,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS lambda_batch.retail_hourly (
   hour_start TIMESTAMP, country STRING,
   events BIGINT,
   units BIGINT,
-  revenue DOUBLE)
+  revenue DOUBLE, cancelled_events BIGINT)
 STORED AS PARQUET
 LOCATION '/data/views/batch/retail_hourly';
 
@@ -142,13 +143,13 @@ CREATE EXTERNAL TABLE IF NOT EXISTS lambda_speed.retail_minute_log (
   window_start TIMESTAMP, window_end TIMESTAMP, country STRING,
   events BIGINT,
   units BIGINT,
-  revenue DOUBLE,
+  revenue DOUBLE, cancelled_events BIGINT,
   updated_at TIMESTAMP, micro_batch_id BIGINT)
 STORED AS PARQUET
 LOCATION '/data/views/speed/retail_minute';
 
 CREATE VIEW IF NOT EXISTS lambda_speed.retail_minute AS
-SELECT window_start, window_end, country, events, units, revenue
+SELECT window_start, window_end, country, events, units, revenue, cancelled_events
 FROM (
   SELECT l.*, ROW_NUMBER() OVER (PARTITION BY window_start, country ORDER BY updated_at DESC) AS rn
   FROM lambda_speed.retail_minute_log l
@@ -158,10 +159,10 @@ WHERE rn = 1;
 -- 4) Serving layer, vue fusionnée : batch avant le cutoff, speed à partir du cutoff.
 --    COALESCE : tant que le batch n'a pas tourné, tout vient de la speed layer.
 CREATE VIEW IF NOT EXISTS lambda_serving.retail_merged AS
-SELECT 'batch' AS `source`, b.window_start, b.country, b.events, b.units, b.revenue
+SELECT 'batch' AS `source`, b.window_start, b.country, b.events, b.units, b.revenue, b.cancelled_events
 FROM lambda_batch.retail_minute b
 UNION ALL
-SELECT 'speed' AS `source`, s.window_start, s.country, s.events, s.units, s.revenue
+SELECT 'speed' AS `source`, s.window_start, s.country, s.events, s.units, s.revenue, s.cancelled_events
 FROM lambda_speed.retail_minute s
 CROSS JOIN (
   SELECT COALESCE(MAX(cutoff), CAST('1970-01-01 00:00:00' AS TIMESTAMP)) AS cutoff
@@ -175,7 +176,8 @@ CREATE VIEW IF NOT EXISTS lambda_serving.retail_comparison AS
 SELECT b.window_start, b.country,
   b.events AS events_batch, COALESCE(s.events, 0) AS events_speed, b.events - COALESCE(s.events, 0) AS events_diff,
   b.units AS units_batch, COALESCE(s.units, 0) AS units_speed, b.units - COALESCE(s.units, 0) AS units_diff,
-  b.revenue AS revenue_batch, COALESCE(s.revenue, 0) AS revenue_speed, b.revenue - COALESCE(s.revenue, 0) AS revenue_diff
+  b.revenue AS revenue_batch, COALESCE(s.revenue, 0) AS revenue_speed, b.revenue - COALESCE(s.revenue, 0) AS revenue_diff,
+  b.cancelled_events AS cancelled_events_batch, COALESCE(s.cancelled_events, 0) AS cancelled_events_speed, b.cancelled_events - COALESCE(s.cancelled_events, 0) AS cancelled_events_diff
 FROM lambda_batch.retail_minute b
 LEFT JOIN lambda_speed.retail_minute s ON b.window_start = s.window_start AND b.country = s.country;
 

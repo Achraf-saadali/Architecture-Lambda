@@ -8,6 +8,7 @@ import streamlit as st
 from lambda_arch.config import Settings
 from lambda_arch.datasets import Dataset
 from lambda_arch.serving_layer import merge, reader
+from lambda_arch.serving_layer.metrics import per_window as metric_per_window
 
 
 def settings() -> Settings:
@@ -45,12 +46,8 @@ def load(dataset_name: str, data_dir: str) -> dict:
 
 
 def per_window(df: pd.DataFrame, ds: Dataset) -> pd.DataFrame:
-    """Somme des mesures sur toutes les valeurs de dimension, fenêtre par fenêtre."""
-    if df.empty:
-        return df
-    out = df.groupby("window_start", as_index=False)[ds.measure_names].sum()
-    out["window_start"] = pd.to_datetime(out["window_start"])
-    return out.sort_values("window_start").reset_index(drop=True)
+    """Aggregate dimensions and derive the registry-defined metrics once."""
+    return metric_per_window(df, ds)
 
 
 def age_text(seconds: float) -> str:

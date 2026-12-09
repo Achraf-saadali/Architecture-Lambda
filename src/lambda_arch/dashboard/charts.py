@@ -94,3 +94,23 @@ def history(df: pd.DataFrame) -> go.Figure:
                                line=dict(color=INK, width=2), marker=dict(size=6), name="événements absents du speed (%)"))
     fig.update_yaxes(ticksuffix=" %")
     return _style(fig, height=240)
+
+
+def line(df: pd.DataFrame, y: str, color: str, name: str, suffix: str = "") -> go.Figure:
+    fig = go.Figure(go.Scatter(
+        x=df["window_start"], y=df[y], mode="lines+markers", name=name,
+        line=dict(color=color, width=2), marker=dict(size=5),
+        hovertemplate=f"%{{y:,.2f}}{suffix}<extra></extra>",
+    ))
+    if suffix:
+        fig.update_yaxes(ticksuffix=suffix)
+    return _style(fig, height=260)
+
+
+def rolling(df: pd.DataFrame, value: str, color: str, name: str) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=df["window_start"], y=df[value], mode="lines",
+                             name=name, line=dict(color=_rgba(color, 0.35), width=1)))
+    fig.add_trace(go.Scatter(x=df["window_start"], y=df["rolling"], mode="lines",
+                             name="moyenne mobile (5 fenêtres)", line=dict(color=color, width=2.5)))
+    return _style(fig, height=260)

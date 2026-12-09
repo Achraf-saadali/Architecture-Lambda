@@ -9,12 +9,49 @@ from lambda_arch.dashboard import charts, data, diagram
 from lambda_arch.dashboard.kpi import kpi_row
 from lambda_arch.dashboard.theme import BATCH, INK, SPEED, empty_state, note, section, status
 from lambda_arch.datasets import Dataset
+from lambda_arch.serving_layer import metrics
 
 
 def _top(df: pd.DataFrame, ds: Dataset, measure: str, n: int = 10) -> pd.DataFrame:
     top = df.groupby(ds.dimension, as_index=False)[measure].sum().nlargest(n, measure)
     top[ds.dimension] = top[ds.dimension].astype(str)
     return top
+
+
+def _derived_kpis(win: pd.DataFrame, ds: Dataset, accent: str) -> None:
+    """Render registry-defined ratios without reimplementing formulas here."""
+    if win.empty:
+        return
+    recent = win.tail(5)
+    items = []
+    for metric in ds.derived_metrics:
+        value = recent[metric.name].replace([float("inf"), -float("inf")], pd.NA).mean()
+        value = 0.0 if pd.isna(value) else float(value)
+        items.append({"label": metric.label, "value": value, "accent": accent,
+                      "decimals": 2, "suffix": "%" if metric.percent else ""})
+    kpi_row(f"kpi_derived_{accent}_{ds.name}", items)
+
+
+def _derived_charts(win: pd.DataFrame, ds: Dataset, color: str) -> None:
+    """Show all declared derived ratios plus shared trend indicators."""
+    if win.empty:
+        return
+    section("Indicateurs dérivés")
+    cols = st.columns(2)
+    for index, metric in enumerate(ds.derived_metrics):
+        with cols[index % 2]:
+            charts.show(charts.line(win.tail(60), metric.name, color, metric.label,
+                                    suffix=" %" if metric.percent else ""))
+    section("Tendance et variation de l'activité")
+    trend, change = metrics.rolling(win.tail(120), "events"), metrics.change_rate(win.tail(120))
+    c1, c2 = st.columns(2)
+    with c1:
+        if not trend.empty:
+            charts.show(charts.rolling(trend, "events", color, ds.label("events")))
+    with c2:
+        if not change.empty:
+            charts.show(charts.line(change, "change_rate", color,
+                                    "Variation par rapport à la fenêtre précédente", suffix=" %"))
 
 
 # --------------------------------------------------------------------------- #
@@ -71,11 +108,13 @@ def speed(ds: Dataset) -> None:
         {"label": "Fenêtre en cours", "value": win["events"].iloc[-1], "accent": SPEED, "hint": "provisoire"},
         {"label": "Fenêtres suivies", "value": len(win), "accent": SPEED},
     ])
+    _derived_kpis(win, ds, SPEED)
     section(f"{ds.label('events')} par minute")
     charts.show(charts.area(win.tail(60), "events", SPEED, ds.label("events"), provisional_last=True))
     section(f"{ds.dimension_label} les plus actives (5 dernières fenêtres)")
     last = spd[pd.to_datetime(spd["window_start"]).isin(recent["window_start"])]
     charts.show(charts.bars(_top(last, ds, "events"), ds.dimension, "events", SPEED, horizontal=True))
+    _derived_charts(win, ds, SPEED)
 
 
 # --------------------------------------------------------------------------- #
@@ -101,6 +140,7 @@ def batch(ds: Dataset) -> None:
         {"label": f"{ds.label('revenue')} ({ds.currency})", "value": b["revenue"].sum(), "accent": BATCH},
     ])
     win = data.per_window(b, ds)
+    _derived_kpis(win, ds, BATCH)
     section(f"{ds.label('events')} par minute (batch)")
     charts.show(charts.area(win.tail(120), "events", BATCH, ds.label("events")))
 
@@ -110,6 +150,7 @@ def batch(ds: Dataset) -> None:
         hourly = h.groupby("hour_start", as_index=False)["revenue"].sum().sort_values("hour_start")
         hourly["hour_start"] = hourly["hour_start"].astype(str)
         charts.show(charts.bars(hourly.tail(48), "hour_start", "revenue", BATCH))
+    _derived_charts(win, ds, BATCH)
 
 
 # --------------------------------------------------------------------------- #
@@ -126,6 +167,9 @@ def serving(ds: Dataset) -> None:
 
     section(f"{ds.label('events')} par minute, vue fusionnée")
     charts.show(charts.merged(merged_df, wm["cutoff"] if wm else None, "events"))
+    merged_win = data.per_window(merged_df, ds)
+    _derived_kpis(merged_win, ds, INK)
+    _derived_charts(merged_win, ds, INK)
 
     if cmp_.empty:
         empty_state("Comparaison indisponible.", "Elle apparaît dès que le batch a publié une première vue.")

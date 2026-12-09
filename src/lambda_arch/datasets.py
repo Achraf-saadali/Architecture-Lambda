@@ -22,6 +22,17 @@ from importlib import resources
 
 
 @dataclass(frozen=True)
+class DerivedMetric:
+    """A ratio derived from additive aggregates shared by every layer."""
+
+    name: str
+    label: str
+    numerator: str
+    denominator: str
+    percent: bool = False
+
+
+@dataclass(frozen=True)
 class Dataset:
     name: str  # identifiant court : "taxi" ou "retail"
     title: str  # libellé d'affichage
@@ -33,6 +44,7 @@ class Dataset:
     # on peut donc les recombiner (minute -> heure) sans perdre d'exactitude.
     measures: tuple[tuple[str, str], ...]
     labels: tuple[tuple[str, str], ...]  # alias -> libellé affiché
+    derived_metrics: tuple[DerivedMetric, ...]
     currency: str
 
     @property
@@ -72,12 +84,20 @@ TAXI = Dataset(
         ("revenue", "sum(total_amount)"),
         ("distance", "sum(trip_distance)"),
         ("tips", "sum(tip_amount)"),
+        ("passengers", "sum(coalesce(passenger_count, 0))"),
     ),
     labels=(
         ("events", "Courses"),
         ("revenue", "Montant total"),
         ("distance", "Distance (miles)"),
         ("tips", "Pourboires"),
+        ("passengers", "Passagers"),
+    ),
+    derived_metrics=(
+        DerivedMetric("average_fare", "Tarif moyen par course", "revenue", "events"),
+        DerivedMetric("average_distance", "Distance moyenne par course", "distance", "events"),
+        DerivedMetric("tip_rate", "Taux de pourboire", "tips", "revenue", percent=True),
+        DerivedMetric("passengers_per_trip", "Passagers par course", "passengers", "events"),
     ),
     currency="USD",
 )
@@ -93,11 +113,19 @@ RETAIL = Dataset(
         ("events", "count(1)"),
         ("units", "sum(quantity)"),
         ("revenue", "sum(quantity * unit_price)"),
+        ("cancelled_events", "sum(CASE WHEN quantity < 0 THEN 1 ELSE 0 END)"),
     ),
     labels=(
         ("events", "Lignes de facture"),
         ("units", "Unités vendues"),
         ("revenue", "Chiffre d'affaires"),
+        ("cancelled_events", "Lignes annulées"),
+    ),
+    derived_metrics=(
+        DerivedMetric("average_line_value", "Valeur moyenne par ligne", "revenue", "events"),
+        DerivedMetric("average_unit_price", "Prix moyen par unité", "revenue", "units"),
+        DerivedMetric("cancellation_rate", "Taux d'annulation", "cancelled_events", "events", percent=True),
+        DerivedMetric("units_per_event", "Unités par ligne", "units", "events"),
     ),
     currency="GBP",
 )

@@ -13,35 +13,47 @@ import streamlit as st
 from lambda_arch.dashboard import data, panels, theme
 from lambda_arch.datasets import DATASETS
 
-st.set_page_config(page_title="Architecture Lambda", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Architecture Lambda", page_icon="λ", layout="wide", initial_sidebar_state="expanded")
 theme.inject()
 
 st.markdown('<h1 class="page-title">Architecture Lambda</h1>'
-            '<p class="page-sub">Un même flux d\'événements, deux chemins de traitement, une vue unifiée.</p>',
+            '<p class="page-sub">Des données réelles, deux chemins de traitement et une vue unifiée pour décider plus vite.</p>',
             unsafe_allow_html=True)
 
 # --- Réglages ---------------------------------------------------------------
 with st.sidebar:
+    st.markdown("### Navigation")
+    page = st.radio("Composant", ["Architecture", "Speed layer", "Batch layer", "Serving layer", "À propos"],
+                    label_visibility="collapsed")
+    st.divider()
+    st.markdown("**Jeu de données**")
+    by_title = {d.title: d for d in DATASETS.values()}
+    choice = st.radio("Données", list(by_title), label_visibility="collapsed")
+    dataset = by_title[choice]
+    st.divider()
     st.markdown("**Actualisation**")
     live = st.toggle("Automatique", value=True)
     every = st.select_slider("Intervalle", options=[2, 5, 10, 30], value=5, format_func=lambda s: f"{s} s",
                              disabled=not live)
     st.caption(f"Données : {data.settings().data_dir}")
 
-by_title = {d.title: d for d in DATASETS.values()}
-choice = st.radio("Jeu de données", list(by_title), horizontal=True, label_visibility="collapsed")
-dataset = by_title[choice]
-
-# --- Onglets ----------------------------------------------------------------
+# --- Contenu -----------------------------------------------------------------
 # Chaque panneau est un "fragment" : il se réactualise seul, sans relancer la page.
 run_every = f"{every}s" if live else None
-tab_arch, tab_speed, tab_batch, tab_serving = st.tabs(["Architecture", "Speed layer", "Batch layer", "Serving layer"])
-
-with tab_arch:
+if page == "Architecture":
     panels.architecture()
-with tab_speed:
+elif page == "Speed layer":
     st.fragment(run_every=run_every)(panels.speed)(dataset)
-with tab_batch:
+elif page == "Batch layer":
     st.fragment(run_every=run_every)(panels.batch)(dataset)
-with tab_serving:
+elif page == "Serving layer":
     st.fragment(run_every=run_every)(panels.serving)(dataset)
+else:
+    st.subheader("À propos")
+    st.write("Ce tableau de bord présente une architecture Lambda construite avec Kafka, "
+             "Spark Structured Streaming, Hive, Airflow, Zeppelin et Streamlit.")
+    st.write("Les événements proviennent des jeux de données réels téléchargés dans le projet. "
+             "La speed layer donne une vue récente ; la batch layer recalcule les résultats "
+             "depuis le master dataset ; la serving layer les fusionne.")
+    st.caption("Les données et les curseurs sont conservés dans le volume Docker lambda-data "
+               "afin que les exécutions suivantes reprennent l'état précédent.")
