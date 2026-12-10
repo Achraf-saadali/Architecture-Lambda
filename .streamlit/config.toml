@@ -1,10 +1,11 @@
-# Thème du tableau de bord : sobre, fond blanc, un accent par couche (bleu = speed, vert = batch).
+# Thème « Observatory » : fond nuit, un accent par couche
+# (bleu = speed, vert = batch, violet = serving). Le CSS fin est dans dashboard/theme.py.
 [theme]
-base = "light"
-primaryColor = "#2F5BEA"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F5F6F8"
-textColor = "#161A22"
+base = "dark"
+primaryColor = "#4C9AFF"
+backgroundColor = "#060A13"
+secondaryBackgroundColor = "#0C1322"
+textColor = "#EAEFFA"
 font = "sans serif"
 
 [client]

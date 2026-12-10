@@ -46,7 +46,7 @@ def load(dataset_name: str, data_dir: str) -> dict:
 
 
 def per_window(df: pd.DataFrame, ds: Dataset) -> pd.DataFrame:
-    """Aggregate dimensions and derive the registry-defined metrics once."""
+    """Somme les dimensions par fenêtre et calcule une fois les indicateurs dérivés."""
     return metric_per_window(df, ds)
 
 

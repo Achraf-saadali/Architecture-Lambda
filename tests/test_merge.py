@@ -8,6 +8,7 @@ from lambda_arch.serving_layer import merge
 def frame(rows):
     cols = ["window_start", "pu_location_id", "events", "revenue", "distance", "tips"]
     df = pd.DataFrame(rows, columns=cols)
+    df["passengers"] = 0  # mesure ajoutée au registre ; non pertinente pour ces tests
     df["window_start"] = pd.to_datetime(df["window_start"])
     return df
 
