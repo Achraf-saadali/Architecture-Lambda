@@ -17,6 +17,8 @@ x-pipeline: &pipeline
     KAFKA_BOOTSTRAP: kafka:9092
     DATA_DIR: /data
     SPARK_MASTER: local[2]
+    SPEED_TRIGGER: "3 seconds"
+    ARCHIVE_TRIGGER: "3 seconds"
   volumes:
     - lambda-data:/data
     - ./src:/app/src
@@ -35,8 +37,6 @@ services:
     hostname: kafka
     ports:
       - "29092:29092"   # accès depuis la machine hôte : localhost:29092
-    volumes:
-      - kafka-data:/var/lib/kafka/data
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -65,7 +65,6 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic taxi_trips --partitions 3 --replication-factor 1
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic retail_events --partitions 3 --replication-factor 1
 
   producer:
@@ -76,8 +75,8 @@ services:
         condition: service_completed_successfully
       kafka-init:
         condition: service_completed_successfully
-    # Les fichiers réels doivent être téléchargés avant le démarrage.
-    command: python -m lambda_arch.ingestion.producer --dataset all --rate 50 --loop
+    # Le producteur télécharge le fichier réel s’il est absent.
+    command: python -m lambda_arch.ingestion.producer --rate 50 --loop
 
   # --- Speed layer + archivage du master dataset (Spark Structured Streaming) --
   speed-layer:
@@ -149,6 +148,7 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       DATA_DIR: /data
       SPARK_MASTER: local[2]
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
     ports:
       - "8080:8080"
     volumes:
@@ -169,6 +169,7 @@ services:
       ZEPPELIN_ADDR: 0.0.0.0
     volumes:
       - ./zeppelin/notebook:/opt/zeppelin/notebook
+      - zeppelin-conf:/opt/zeppelin/conf
 
   streamlit:
     build:
@@ -188,7 +189,7 @@ services:
 
 volumes:
   lambda-data:
-  kafka-data:
   ivy-cache:
   airflow-ivy:
   airflow-home:
+  zeppelin-conf:

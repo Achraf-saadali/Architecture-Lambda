@@ -32,7 +32,7 @@ LAYER_COLORS = {"speed": SPEED, "batch": BATCH, "serving": SERVING, "neutral": N
 
 
 def rgba(hex_color: str, alpha: float) -> str:
-    h = hex_color.lstrip("#")
+    h = hex_color[1:] if hex_color.startswith("#") else hex_color
     r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
     return f"rgba({r},{g},{b},{alpha})"
 

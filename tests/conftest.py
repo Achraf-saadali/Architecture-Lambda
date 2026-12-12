@@ -8,8 +8,8 @@ from lambda_arch.config import Settings
 def settings(tmp_path):
     return Settings(
         kafka_bootstrap="localhost:29092", data_dir=tmp_path, spark_master="local[2]",
-        window_duration="1 minute", watermark="1 minute", speed_trigger="5 seconds",
-        archive_trigger="30 seconds", starting_offsets="earliest",
+        window_duration="1 minute", watermark="1 minute", speed_trigger="3 seconds",
+        archive_trigger="3 seconds", starting_offsets="earliest",
     )
 
 

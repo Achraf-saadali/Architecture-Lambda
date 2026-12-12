@@ -54,7 +54,7 @@ def render() -> None:
       <text x="388" y="12" class="c" style="fill:{SPEED}">SPEED LAYER  ·  agrégats en quelques secondes, provisoires</text>
       <text x="388" y="222" class="c" style="fill:{BATCH}">BATCH LAYER  ·  recalcul complet, résultats exacts</text>
       {edges_svg}
-      {_node(10, 165, "Sources", "NYC TLC, UCI Retail", NEUTRAL)}
+      {_node(10, 165, "Sources", "UCI Online Retail", NEUTRAL)}
       {_node(200, 165, "Kafka", "topics, messages Avro", NEUTRAL)}
       {_node(390, 60, "Spark Streaming", "agrégats par fenêtre", SPEED)}
       {_node(580, 60, "Vues temps réel", "Parquet, mises à jour", SPEED)}
