@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from lambda_arch.dashboard.theme import BATCH, FONT, GRID, INK, LINE, MUTED, SERVING, SPEED, WARN, rgba
+from lambda_arch.dashboard.theme import BATCH, DISPLAY, FONT, GRID, INK, LINE, MUTED, SERVING, SPEED, rgba
 
 
 def _style(fig: go.Figure, height: int = 290) -> go.Figure:
@@ -24,7 +24,12 @@ def _style(fig: go.Figure, height: int = 290) -> go.Figure:
     return fig
 
 
-def show(fig: go.Figure) -> None:
+def show(fig: go.Figure, title: str | None = None) -> None:
+    """Affiche le graphique ; `title` est intégré au graphique, au-dessus de la légende."""
+    if title:
+        fig.update_layout(
+            title=dict(text=title, x=0, xanchor="left", y=0.97, yanchor="top", font=dict(family=DISPLAY, size=15, color=INK)),
+            margin=dict(l=4, r=4, t=70, b=4), legend=dict(y=1.03, yanchor="bottom"))
     cfg = {"displayModeBar": False}
     try:
         st.plotly_chart(fig, width="stretch", config=cfg)

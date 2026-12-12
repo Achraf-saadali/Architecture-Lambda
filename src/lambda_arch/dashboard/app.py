@@ -16,20 +16,12 @@ from lambda_arch.datasets import DATASETS
 st.set_page_config(page_title="Lambda Observatory", page_icon="λ", layout="wide", initial_sidebar_state="expanded")
 theme.inject()
 
-# nom dans le menu -> (surtitre, titre (<em> = mot en couleur), sous-titre, couleur d'accent, utilise un jeu de données ?)
+# nom dans le menu -> (titre (<em> = mot en couleur), couleur d'accent, utilise un jeu de données ?)
 PAGES = {
-    "À propos": ("À propos", "Architecture <em>Lambda</em>",
-                 "Ingestion Kafka, traitement streaming et batch avec Spark, publication Hive et visualisation : "
-                 "un flux unique, deux chemins de calcul, une vue fusionnée.", theme.SERVING, False),
-    "Speed layer": ("Speed layer", "Speed layer, <em>temps réel</em>",
-                    "Agrégats par minute calculés par Spark Structured Streaming à partir de Kafka. "
-                    "Résultats provisoires, mis à jour à chaque micro-lot.", theme.SPEED, True),
-    "Batch layer": ("Batch layer", "Batch layer, <em>résultats exacts</em>",
-                    "Recalcul complet depuis le master dataset, orchestré par Airflow. "
-                    "Les fenêtres publiées sont complètes, jusqu'au cutoff.", theme.BATCH, True),
-    "Serving layer": ("Serving layer", "Serving layer, <em>vue fusionnée</em>",
-                      "Fusion des vues batch et speed au cutoff, et mesure de l'écart entre les deux couches.",
-                      theme.SERVING, True),
+    "À propos": ("Architecture <em>Lambda</em>", theme.SERVING, False),
+    "Speed layer": ("Speed layer, <em>temps réel</em>", theme.SPEED, True),
+    "Batch layer": ("Batch layer, <em>résultats exacts</em>", theme.BATCH, True),
+    "Serving layer": ("Serving layer, <em>vue fusionnée</em>", theme.SERVING, True),
 }
 
 # --- Barre latérale ----------------------------------------------------------
@@ -38,7 +30,7 @@ with st.sidebar:
     theme.brand()
     theme.sidebar_label("Navigation")
     page = st.radio("Page", list(PAGES), label_visibility="collapsed")
-    uses_dataset = PAGES[page][4]
+    uses_dataset = PAGES[page][2]
 
     theme.sidebar_label("Jeu de données")
     choice = st.selectbox("Jeu de données", list(by_title), label_visibility="collapsed", disabled=not uses_dataset)
@@ -58,14 +50,9 @@ with st.sidebar:
     st.divider()
     st.caption(f"Données : `{data.settings().data_dir}`")
 
-# --- En-tête de page ---------------------------------------------------------
-eyebrow, title, sub, accent, _ = PAGES[page]
-chips = []
-if uses_dataset:
-    chips.append((dataset.title, accent))
-    chips.append((f"Actualisation toutes les {every} s" if live else "Actualisation en pause",
-                  theme.BATCH if live else theme.WARN))
-theme.hero(eyebrow, title, sub, accent, chips)
+# --- Titre de page -----------------------------------------------------------
+page_title, accent, _ = PAGES[page]
+theme.title(page_title, accent)
 
 # --- Contenu -----------------------------------------------------------------
 # Chaque panneau est un "fragment" : il se réactualise seul, sans relancer la page.
