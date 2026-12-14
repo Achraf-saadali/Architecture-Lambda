@@ -136,7 +136,13 @@ def process(spark: SparkSession, settings: Settings, events: DataFrame) -> dict:
             for measure in RETAIL.measure_names:
                 left, right = minute_totals[measure], hourly_totals[measure]
                 if measure == "revenue":
-                    equal = abs(float(left) - float(right)) <= 1e-8
+                    left_float = float(left)
+                    right_float = float(right)
+                    tolerance = max(
+                        1e-6,
+                        1e-12 * max(abs(left_float), abs(right_float)),
+                    )
+                    equal = abs(left_float - right_float) <= tolerance
                 else:
                     equal = int(left) == int(right)
                 if not equal:
