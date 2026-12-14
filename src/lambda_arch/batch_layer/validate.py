@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 import numpy as np
 import pandas as pd
@@ -12,9 +13,35 @@ from lambda_arch.datasets import RETAIL
 log = logging.getLogger("validate")
 
 
+def _duration_seconds(value: str) -> int:
+    """Parse the simple Spark durations configured by this project."""
+    parts = value.strip().lower().split()
+    if len(parts) != 2:
+        raise ValueError(f"Unsupported window duration: {value!r}")
+    amount = int(parts[0])
+    unit = parts[1].rstrip("s")
+    factors = {"second": 1, "minute": 60, "hour": 3600, "day": 86400}
+    if amount <= 0 or unit not in factors:
+        raise ValueError(f"Unsupported window duration: {value!r}")
+    return amount * factors[unit]
+
+
 def raw_available() -> bool:
-    raw = Settings.from_env().raw_dir()
-    return raw.exists() and any(raw.glob("*.avro"))
+    """Wait until the archive has existed for at least one event-time window.
+
+    The first Avro file can arrive only seconds after startup. Running the batch
+    job immediately would produce no closed windows and could replace a valid
+    previous batch with an empty view. Since this producer continuously appends
+    immutable Avro micro-batch files, the oldest file's age is a lightweight
+    readiness proxy for the first complete window.
+    """
+    settings = Settings.from_env()
+    raw = settings.raw_dir()
+    files = list(raw.glob("*.avro")) if raw.exists() else []
+    if not files:
+        return False
+    oldest_file_time = min(path.stat().st_mtime for path in files)
+    return (time.time() - oldest_file_time) >= _duration_seconds(settings.window_duration)
 
 
 def _validate_hourly_rollup(minute: pd.DataFrame, hourly: pd.DataFrame) -> list[str]:
