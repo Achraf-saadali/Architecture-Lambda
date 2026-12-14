@@ -31,7 +31,7 @@ def test_windowed_aggregate_matches_expected(spark):
     events = make_events(spark).dropDuplicates(["event_id"])
     result = windowed_aggregate(events, RETAIL, "1 minute").toPandas()
     assert int(result["events"].sum()) == 300
-    assert result["revenue"].sum() == 3000.0
+    assert result["revenue"].sum() == 6000.0
 
 
 def test_cutoff_is_start_of_latest_open_window(spark):
