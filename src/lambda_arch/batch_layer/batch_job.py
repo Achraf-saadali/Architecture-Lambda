@@ -107,6 +107,12 @@ def process(spark: SparkSession, settings: Settings, events: DataFrame) -> dict:
         ).cache()
         try:
             complete_events = complete.count()
+            if complete_events == 0:
+                raise ValueError(
+                    "No complete event-time windows are available yet; "
+                    "wait for the current window to close before publishing batch views"
+                )
+
             in_view = minute_view.agg(
                 F.coalesce(F.sum("events"), F.lit(0))
             ).first()[0]
