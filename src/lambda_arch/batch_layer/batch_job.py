@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
@@ -20,7 +20,7 @@ log = logging.getLogger("batch_layer")
 
 
 def read_master_dataset(spark: SparkSession, settings: Settings) -> DataFrame:
-    """Read all archived Avro event files from the master dataset directory."""
+    """Read archived Avro events from the master dataset directory."""
     raw_dir = settings.raw_dir()
     if not raw_dir.exists() or not any(raw_dir.glob("*.avro")):
         raise FileNotFoundError(f"No Avro master-dataset files found in {raw_dir}")
@@ -30,42 +30,21 @@ def read_master_dataset(spark: SparkSession, settings: Settings) -> DataFrame:
 def compute_cutoff(events: DataFrame, window_duration: str = "1 minute") -> datetime | None:
     """Return the start of the latest event-time window.
 
-    Only windows strictly before this boundary are complete candidates for the
-    batch layer. Events at or after the boundary remain served by the speed
-    layer. This avoids publishing a partially populated current window.
+    The latest window is still potentially receiving events, so the batch
+    layer only publishes windows strictly before its start. The cutoff is
+    derived with Spark's own window expression, keeping it aligned with the
+    configured duration instead of assuming every window is one minute.
     """
-    latest = events.agg(F.max("event_time").alias("latest")).first()["latest"]
-    if latest is None:
-        return None
-
-    # Event time is normalized to UTC by the shared Spark session. Derive the
-    # boundary from Spark's window function so non-minute durations also work.
     row = (
         events.select(F.window(F.col("event_time"), window_duration).alias("w"))
-        .agg(F.max(F.col("w.start")).alias("window_start"))
+        .agg(F.max(F.col("w.start")).alias("latest_window_start"))
         .first()
     )
-    if row["window_start"] is None:
+    latest_start = row["latest_window_start"]
+    if latest_start is None:
         return None
-    return row["window_start"].replace(tzinfo=timezone.utc) + _duration(window_duration)
-
-
-def _duration(value: str) -> timedelta:
-    """Parse the simple Spark durations used by this project (e.g. '1 minute')."""
-    parts = value.strip().lower().split()
-    if len(parts) != 2:
-        raise ValueError(f"Unsupported window duration: {value!r}")
-    amount = int(parts[0])
-    unit = parts[1].rstrip("s")
-    factors = {
-        "second": timedelta(seconds=amount),
-        "minute": timedelta(minutes=amount),
-        "hour": timedelta(hours=amount),
-        "day": timedelta(days=amount),
-    }
-    if unit not in factors or amount <= 0:
-        raise ValueError(f"Unsupported window duration: {value!r}")
-    return factors[unit]
+    # Spark session timezone is fixed to UTC in common.spark.build_spark().
+    return latest_start.replace(tzinfo=timezone.utc)
 
 
 def hourly_rollup(minute_view: DataFrame) -> DataFrame:
@@ -81,6 +60,7 @@ def write_view(df: DataFrame, final_dir: Path) -> None:
     tmp = final_dir.with_name(final_dir.name + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
     try:
+        # Do not coalesce to a single output file: keep Spark's normal parallelism.
         df.write.mode("overwrite").parquet(str(tmp))
         publish_directory(tmp, final_dir)
     except Exception:
@@ -99,10 +79,9 @@ def _assert_required_columns(events: DataFrame) -> None:
 
 
 def process(spark: SparkSession, settings: Settings, events: DataFrame) -> dict:
-    """Recompute complete event-time windows and publish their watermark."""
+    """Recompute complete event-time windows and publish the watermark."""
     _assert_required_columns(events)
 
-    # Reject invalid records rather than silently excluding them from totals.
     invalid = events.where(
         F.col("event_id").isNull()
         | F.col("event_time").isNull()
@@ -114,6 +93,8 @@ def process(spark: SparkSession, settings: Settings, events: DataFrame) -> dict:
     if invalid_count:
         raise ValueError(f"Master dataset contains {invalid_count} invalid events")
 
+    # The archive is append-only and may be replayed; event_id makes each
+    # archived event count exactly once in the batch recomputation.
     events = events.dropDuplicates(["event_id"]).cache()
     try:
         cutoff = compute_cutoff(events, settings.window_duration)
@@ -121,34 +102,42 @@ def process(spark: SparkSession, settings: Settings, events: DataFrame) -> dict:
             raise ValueError("Master dataset contains no valid events")
 
         complete = events.where(F.col("event_time") < F.lit(cutoff))
-        minute_view = windowed_aggregate(complete, RETAIL, settings.window_duration).cache()
+        minute_view = windowed_aggregate(
+            complete, RETAIL, settings.window_duration
+        ).cache()
         try:
-            raw_complete = complete.count()
-            in_view = minute_view.agg(F.coalesce(F.sum("events"), F.lit(0))).first()[0]
-            if raw_complete != int(in_view):
+            complete_events = complete.count()
+            in_view = minute_view.agg(
+                F.coalesce(F.sum("events"), F.lit(0))
+            ).first()[0]
+            if complete_events != int(in_view):
                 raise ValueError(
-                    f"Event reconciliation failed: {raw_complete} raw events, {in_view} in minute view"
+                    f"Event reconciliation failed: {complete_events} raw events, "
+                    f"{in_view} in minute view"
                 )
 
             minute_rows = minute_view.count()
             raw_total = events.count()
             hourly_view = hourly_rollup(minute_view)
 
-            # Validate the additive totals before publishing either view.
-            hourly_total = hourly_view.agg(
-                F.coalesce(F.sum("events"), F.lit(0)),
-                F.coalesce(F.sum("units"), F.lit(0)),
-                F.coalesce(F.sum("revenue"), F.lit(0.0)),
-                F.coalesce(F.sum("cancelled_events"), F.lit(0)),
-            ).first()
-            minute_total = minute_view.agg(
-                F.coalesce(F.sum("events"), F.lit(0)),
-                F.coalesce(F.sum("units"), F.lit(0)),
-                F.coalesce(F.sum("revenue"), F.lit(0.0)),
-                F.coalesce(F.sum("cancelled_events"), F.lit(0)),
-            ).first()
-            if any(a != b for a, b in zip(hourly_total, minute_total)):
-                raise ValueError("Hourly/minute aggregate reconciliation failed")
+            # Check all additive facts before publishing the batch views.
+            measure_exprs = [
+                F.coalesce(F.sum(name), F.lit(0)).alias(name)
+                for name in RETAIL.measure_names
+            ]
+            minute_totals = minute_view.agg(*measure_exprs).first().asDict()
+            hourly_totals = hourly_view.agg(*measure_exprs).first().asDict()
+            for measure in RETAIL.measure_names:
+                left, right = minute_totals[measure], hourly_totals[measure]
+                if measure == "revenue":
+                    equal = abs(float(left) - float(right)) <= 1e-8
+                else:
+                    equal = int(left) == int(right)
+                if not equal:
+                    raise ValueError(
+                        f"Hourly/minute aggregate reconciliation failed for {measure}: "
+                        f"{left} != {right}"
+                    )
 
             write_view(minute_view, settings.batch_minute_dir())
             write_view(hourly_view, settings.batch_hourly_dir())
@@ -168,12 +157,20 @@ def process(spark: SparkSession, settings: Settings, events: DataFrame) -> dict:
                 )],
                 schema,
             )
+            # Publish the watermark last: it is the serving layer's boundary
+            # between the exact batch data and the speed data.
             write_view(watermark, settings.watermark_dir())
+
             log.info(
-                "Retail batch: %d complete events, %d windows, cutoff=%s",
-                raw_complete, minute_rows, cutoff,
+                "Retail batch: %d complete events (%d archived), %d windows, cutoff=%s",
+                complete_events, raw_total, minute_rows, cutoff,
             )
-            return {"cutoff": cutoff, "raw_events": raw_total, "minute_rows": minute_rows}
+            return {
+                "cutoff": cutoff,
+                "raw_events": raw_total,
+                "complete_events": complete_events,
+                "minute_rows": minute_rows,
+            }
         finally:
             minute_view.unpersist()
     finally:
