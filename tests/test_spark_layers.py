@@ -52,3 +52,11 @@ def test_batch_process_publishes_only_closed_windows(spark, settings):
     assert int(minute["events"].sum()) == 280
     assert (pd.to_datetime(minute["window_end"]) <= watermark["cutoff"]).all()
     assert (pd.to_datetime(minute["window_start"]) < watermark["cutoff"]).all()
+
+
+
+def test_batch_process_does_not_publish_when_no_window_is_closed(spark, settings):
+    events = make_events(spark, n=1)
+    with pytest.raises(ValueError, match="No complete event-time windows"):
+        batch_job.process(spark, settings, events)
+    assert not settings.batch_minute_dir().exists()
