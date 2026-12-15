@@ -28,7 +28,29 @@ make producer
 
 `make up` arrête la stack, vide les volumes de données sous `/data` en conservant `/data/source`, puis reconstruit et démarre les services. Le producteur télécharge automatiquement `online_retail.csv` si le fichier est absent et journalise sa taille avec le préfixe `DONNÉES RÉELLES`.
 
-Services : Streamlit sur `8501`, Airflow sur `8080`, Zeppelin sur `8082`, HiveServer2 sur `10000`. Le seul topic applicatif est `retail_events`.
+Le seul topic applicatif est `retail_events`. Adresses et ports accessibles depuis la machine hôte :
+
+| Service | Adresse / port | Usage |
+|---|---|---|
+| Kafka | `localhost:29092` | broker (accès depuis l'hôte) |
+| Hive metastore | `localhost:9083` | catalogue des tables |
+| HiveServer2 | `localhost:10000` | JDBC / beeline |
+| HiveServer2 (web) | http://localhost:10002 | interface web |
+| Airflow | http://localhost:8080 | DAG `lambda_batch_layer` |
+| Zeppelin | http://localhost:8082 | notebook de la serving layer |
+| Streamlit | http://localhost:8501 | tableau de bord |
+
+## Configuration de Zeppelin
+
+Le notebook `Lambda - serving layer` interroge Hive avec `%jdbc(hive)` : l'interpréteur `jdbc` doit donc être configuré une fois. Dans Zeppelin (http://localhost:8082), ouvrir *anonymous → Interpreter*, chercher `jdbc`, cliquer sur *edit* et renseigner :
+
+| Propriété | Valeur |
+|---|---|
+| `hive.driver` | `org.apache.hive.jdbc.HiveDriver` |
+| `hive.url` | `jdbc:hive2://hiveserver2:10000` |
+| `hive.user` | `hive` |
+
+Dans *Dependencies*, ajouter `org.apache.hive:hive-jdbc:4.0.0` (même version que le serveur Hive) et `org.apache.hadoop:hadoop-common:3.3.6`, puis *Save* pour redémarrer l'interpréteur. La configuration est conservée dans le volume `zeppelin-conf`.
 
 ## Vérification
 
